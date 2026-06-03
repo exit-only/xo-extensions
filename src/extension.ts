@@ -15,8 +15,6 @@ type WarpPair = {
 export function activate(activation: ActivationContext) {
     const context = initialize(activation, "1.0.0")
 
-    const {tempo} = context.application.song
-
     context.commands.registerCommand("xo.splitAtWarp", async (handle) => {
         // Turn the ID into a Track object
         const clip = context.getObjectFromHandle(handle as Handle, AudioClip)
