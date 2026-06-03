@@ -22,7 +22,6 @@
     "@typescript-eslint/parser": "^8.60.1",
     "esbuild": "0.28.0",
     "eslint": "^10.4.1",
-    "music-metadata": "^11.12.3",
     "tsx": "^4.19.0",
     "typescript": "^5.9.3"
   }
