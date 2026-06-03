@@ -1,11 +1,16 @@
-# xo extensions 
+# xo extensions
+
+Ableton extensions that are useful to me. I'm testing this mainly on my own material so use at your own risk!
 
 
+## Split at Warp Markers
+Takes a clip in the Arrangement view and splits it into individual clips at each warp marker.
 
-An Ableton Live extension built with `@ableton-extensions/sdk`.
+
 
 ## Get Started
 
+An Ableton Live extension built with `@ableton-extensions/sdk`.
 Learn about building extensions: https://ableton.github.io/extensions-sdk/
 
 ## Setup
