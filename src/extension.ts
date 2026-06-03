@@ -1,7 +1,7 @@
 import {
     type ActivationContext,
     AudioClip,
-    AudioTrack, Clip,
+    AudioTrack,
     ClipLoopSettings,
     ExtensionContext,
     GridQuantization,
