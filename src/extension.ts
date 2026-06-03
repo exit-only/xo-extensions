@@ -36,35 +36,41 @@ const round = (num: number, precision = 100) => {
     return Math.round(num * precision) / precision
 }
 
-const createClipFromSegment = async (startTime: number, track: AudioTrack<"1.0.0">, filePath: string, clipSegment: ClipSegment) => {
-    let startMarker = round(clipSegment.startBeatTime)
-    let loopLength = round(clipSegment.endBeatTime) - startMarker
+const createClipFromSegment = async (startTime: number, track: AudioTrack<"1.0.0">, filePath: string, clipSegment: ClipSegment, maxDuration:number) => {
+    let startMarker = clipSegment.startBeatTime
+    let endMarker = clipSegment.endBeatTime
+    let loopLength = round(endMarker - startMarker)
     // min loop length
     loopLength = loopLength <= 0.25 ? 0.25 : loopLength
 
-    let endMarker = startMarker + loopLength
+    let loopEnd = startMarker + loopLength
+    if (loopEnd > maxDuration) {
+        loopEnd = maxDuration
+    }
+    loopEnd = round(loopEnd)
     let loopSettings: ClipLoopSettings = {
         startMarker,
         endMarker,
+        loopEnd,
         loopStart: startMarker,
-        loopEnd: endMarker,
         looping: false,
     }
     console.log("creating clip", filePath, startTime, loopSettings, loopLength)
+    const duration = clipSegment.endBeatTime - clipSegment.startBeatTime
     try {
         await track.createAudioClip({
             filePath,
             startTime,
             loopSettings,
-            duration: loopLength,
+            duration,
             isWarped: true
         })
     } catch(error) {
-        console.log("Unable to create clip for segment", clipSegment, error)
+        console.log("Unable to create clip for segment", clipSegment, loopSettings, error)
     }
 
-    const actualDuration = clipSegment.endBeatTime - clipSegment.startBeatTime
-    return startTime + actualDuration
+
+    return startTime + duration
 }
 
 const splitAtSegments = async (clip:AudioClip<"1.0.0">, clipSegments: ClipSegment[]) => {
@@ -72,10 +78,11 @@ const splitAtSegments = async (clip:AudioClip<"1.0.0">, clipSegments: ClipSegmen
     const filePath = clip.filePath
 
     let startTime = clip.startTime
+    let maxDuration = clip.duration;
     await track.deleteClip(clip)
     for (const pair of clipSegments) {
         try {
-            startTime = await createClipFromSegment(startTime, track, filePath, pair)
+            startTime = await createClipFromSegment(startTime, track, filePath, pair, maxDuration)
         } catch (error) {
             console.error(error)
         }
@@ -122,8 +129,8 @@ const quantToNumber = (quant: GridQuantization, isTriplet: boolean = false) => {
         }
     } else {
         switch (quant) {
-            case GridQuantization.ThirtySecond:
-                return 1 / 8
+            // case GridQuantization.ThirtySecond:
+            //     return 1 / 8
             case GridQuantization.Sixteenth:
                 return 1 / 4
             case GridQuantization.Eighth:
@@ -148,7 +155,7 @@ const splitAtGrid = (context: ExtensionContext<"1.0.0">) => {
             return
         }
         const clipSegments: ClipSegment[] = []
-        let currentBeatTime = 0
+        let currentBeatTime = clip.startMarker
         while (currentBeatTime < clip.duration) {
             const segment = {
                 startBeatTime: currentBeatTime,
