@@ -35,25 +35,54 @@ export function activate(activation: ActivationContext) {
 const round = (num: number, precision = 100) => {
     return Math.round(num * precision) / precision
 }
+/**
+ * Rounds `value` to a multiple of `step`.
+ * mode:
+ *  - "nearest": closest multiple
+ *  - "down": toward -Infinity (floor)
+ *  - "up": toward +Infinity (ceil)
+ */
+export function roundToMultiple(
+    value: number,
+    step: number,
+    mode: "nearest" | "down" | "up" = "nearest"
+): number {
+    if (!Number.isFinite(value) || !Number.isFinite(step)) return NaN;
+    if (step === 0) return value;
 
+    const q =
+        mode === "down" ? Math.floor(value / step) :
+            mode === "up" ? Math.ceil(value / step) :
+                Math.round(value / step);
+
+    const result = q * step;
+
+    // Helps with cases like roundToMultiple(0.3, 0.1) -> 0.30000000000000004
+    return Number(result.toFixed(12));
+}
+const fixedNumber = (num:number, digits = 2) => Number(num.toFixed(digits));
 const createClipFromSegment = async (startTime: number, track: AudioTrack<"1.0.0">, filePath: string, clipSegment: ClipSegment, maxDuration:number) => {
-    let startMarker = clipSegment.startBeatTime
-    let endMarker = clipSegment.endBeatTime
+    let startMarker = round(clipSegment.startBeatTime)
+    let endMarker = round(clipSegment.endBeatTime)
     let loopLength = round(endMarker - startMarker)
+
+    if (endMarker > maxDuration) {
+        endMarker = fixedNumber(maxDuration)
+    }
     // min loop length
     loopLength = loopLength <= 0.25 ? 0.25 : loopLength
 
-    let loopEnd = startMarker + loopLength
+    let loopEnd = round(startMarker + loopLength)
     if (loopEnd > maxDuration) {
-        loopEnd = maxDuration
+        loopEnd = fixedNumber(maxDuration)
     }
-    loopEnd = round(loopEnd)
+
     let loopSettings: ClipLoopSettings = {
         startMarker,
         endMarker,
         loopEnd,
         loopStart: startMarker,
-        looping: false,
+        looping: true,
     }
     console.log("creating clip", filePath, startTime, loopSettings, loopLength)
     const duration = clipSegment.endBeatTime - clipSegment.startBeatTime
@@ -66,7 +95,7 @@ const createClipFromSegment = async (startTime: number, track: AudioTrack<"1.0.0
             isWarped: true
         })
     } catch(error) {
-        console.log("Unable to create clip for segment", clipSegment, loopSettings, error)
+        console.log("Unable to create clip for segment", clipSegment, loopSettings, maxDuration, error)
     }
 
 
@@ -144,6 +173,7 @@ const quantToNumber = (quant: GridQuantization, isTriplet: boolean = false) => {
         }
     }
 }
+
 const splitAtGrid = (context: ExtensionContext<"1.0.0">) => {
     return async (handle: unknown) => {
         const clip = context.getObjectFromHandle(handle as Handle, AudioClip)
