@@ -37,8 +37,6 @@ const MIN_LOOP_BEATS = 0.25
 // Small nudge to avoid boundary failures like (loopEnd - loopStart) being computed as 0.249999999999.
 const LOOP_SAFETY_EPS = 1e-9
 
-// Toggle extra logging for troubleshooting.
-// Enable with: XO_DEBUG_WARP_SPLIT=1
 const DEBUG_WARP_SPLIT = process.env.XO_DEBUG_WARP_SPLIT === "1"
 
 const debug = (...args: unknown[]) => {
