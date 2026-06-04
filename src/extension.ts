@@ -14,6 +14,7 @@ type ClipSegment = {
     endBeatTime: number
 }
 
+// noinspection JSUnusedGlobalSymbols
 export function activate(activation: ActivationContext) {
     const context = initialize(activation, "1.0.0")
 
@@ -92,7 +93,7 @@ const createClipFromSegment = async (
     const startMarker = normalizeBeatTime(segmentStart)
     const desiredEndMarker = normalizeBeatTime(segmentEnd)
 
-    // IMPORTANT: For warp-marker splitting, we MUST set startMarker for every segment, including
+    // IMPORTANT: We must set startMarker for every segment, including
     // segments shorter than 0.25 beats. Otherwise the created clip defaults to startMarker=0 and
     // will play from the wrong part of the file.
     //
@@ -153,7 +154,7 @@ const createClipFromSegment = async (
     } catch (error) {
         console.log("Unable to create clip for segment", {
             clipSegment,
-            loopSettings: loopSettings ?? "(no loopSettings)",
+            loopSettings,
             maxDuration,
             error,
         })
@@ -170,7 +171,7 @@ const splitAtSegments = async (clip:AudioClip<"1.0.0">, clipSegments: ClipSegmen
     let startTime = clip.startTime
     // Clip loop settings are expressed in beat positions within the clip.
     // Use endMarker as the clamping maximum for marker positions.
-    let maxDuration = clip.endMarker;
+    let maxDuration = clip.endMarker
     debug("splitAtSegments", {
         clip: {
             filePath: clip.filePath,
@@ -180,8 +181,8 @@ const splitAtSegments = async (clip:AudioClip<"1.0.0">, clipSegments: ClipSegmen
             endMarker: clip.endMarker,
             loopStart: clip.loopStart,
             loopEnd: clip.loopEnd,
-            warping: (clip as AudioClip<"1.0.0">).warping,
-            warpMode: (clip as AudioClip<"1.0.0">).warpMode,
+            warping: clip.warping,
+            warpMode: clip.warpMode,
         },
         segments: clipSegments.length,
         first: clipSegments[0],
@@ -361,19 +362,8 @@ const splitAtGrid = (context: ExtensionContext<"1.0.0">) => {
             i += 1
         }
 
-        // If the clip ends off-grid, the final segment can be shorter than the SDK's minimum loop length.
-        // When we're splitting by a grid size that is itself >= the minimum, merge that tail into the
-        // previous segment to avoid creating an undersized last clip.
-        if (gridMult >= MIN_LOOP_BEATS - 1e-6 && clipSegments.length >= 2) {
-
         // Ensure we can satisfy the SDK's min loop length constraint near the region end.
         mergeTailSegmentsToMinLength(clipSegments, end)
-            const last = clipSegments[clipSegments.length - 1]
-            if (last.endBeatTime - last.startBeatTime < MIN_LOOP_BEATS - 1e-6) {
-                clipSegments[clipSegments.length - 2].endBeatTime = last.endBeatTime
-                clipSegments.pop()
-            }
-        }
 
         await splitAtSegments(clip, clipSegments)
     }
