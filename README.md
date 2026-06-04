@@ -6,7 +6,10 @@ Ableton extensions that are useful to me. I'm testing this mainly on my own mate
 ## Split at Warp Markers
 Takes a clip in the Arrangement view and splits it into individual clips at each warp marker.
 
-
+## Split at Grid 
+Takes a clip in the Arrangement view and splits it into individual clips at each grid line. The minimum 
+size for the grid is 16th notes due to a restriction on how small a clip new clip can be via the API.
+ 
 
 ## Get Started
 
