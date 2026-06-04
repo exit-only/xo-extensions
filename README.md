@@ -27,3 +27,12 @@ npm run build              # production bundle of src/extension.ts
 npm run build:dev          # dev bundle (sourcemaps, not minified)
 npm run package            # build for production + create a .ablx archive
 ```
+
+## Debug logging
+
+To enable verbose troubleshooting logs for the split commands, run with:
+
+```sh
+XO_DEBUG_WARP_SPLIT=1 npm start
+```
+
