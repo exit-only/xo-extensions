@@ -14,6 +14,14 @@ type ClipSegment = {
     endBeatTime: number
 }
 
+type AudioClipCreateArgs = {
+    filePath: string
+    startTime: number
+    loopSettings: ClipLoopSettings
+    duration: number
+    isWarped: boolean
+}
+
 // noinspection JSUnusedGlobalSymbols
 export function activate(activation: ActivationContext) {
     const context = initialize(activation, "1.0.0")
@@ -40,6 +48,7 @@ export function activate(activation: ActivationContext) {
                 return
             }
 
+            // Snapshot all clip data synchronously before any mutations.
             const clipSnapshots = clips.map(clip => ({
                 filePath: clip.filePath,
                 duration: clip.duration,
@@ -49,27 +58,26 @@ export function activate(activation: ActivationContext) {
             }))
 
             const sorted = clipSnapshots.slice().sort((a, b) => a.duration - b.duration)
-            const baseStartTime = Math.min(...clipSnapshots.map(clip => clip.startTime))
+            const baseStartTime = Math.min(...clipSnapshots.map(c => c.startTime))
 
-            for (const clip of clips) {
-                await track.deleteClip(clip)
-            }
-
-            let startTime = baseStartTime
-            for (const clip of sorted) {
-                const segment: ClipSegment = {
-                    startBeatTime: clip.startMarker,
-                    endBeatTime: clip.endMarker,
+            // Pre-compute all create args synchronously so the transaction callback stays sync.
+            const allCreateArgs: AudioClipCreateArgs[] = []
+            let t = baseStartTime
+            for (const snap of sorted) {
+                const segment: ClipSegment = { startBeatTime: snap.startMarker, endBeatTime: snap.endMarker }
+                const result = buildClipCreateArgs(t, snap.filePath, segment, snap.endMarker, snap.duration)
+                if (result) {
+                    allCreateArgs.push(result.createArgs)
+                    t = result.nextStartTime
                 }
-                startTime = await createClipFromSegment(
-                    startTime,
-                    track,
-                    clip.filePath,
-                    segment,
-                    clip.endMarker,
-                    clip.duration,
-                )
             }
+
+            await context.withinTransaction(() =>
+                Promise.all([
+                    ...clips.map(clip => track.deleteClip(clip)),
+                    ...allCreateArgs.map(args => track.createAudioClip(args)),
+                ])
+            )
         }
     }
 
@@ -98,9 +106,6 @@ const normalizeBeatTime = (num: number, digits = 12) => Number(num.toFixed(digit
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
 const mergeTailSegmentsToMinLength = (segments: ClipSegment[], regionEnd: number) => {
-    // Ensure no segment starts too close to the end such that we can't create a >= 0.25 loop.
-    // Any segment with startBeatTime > regionEnd - 0.25 cannot have loopEnd >= start + 0.25
-    // without exceeding regionEnd, so merge those segments into the previous one.
     const lastAllowedStart = regionEnd - MIN_LOOP_BEATS
     while (segments.length >= 2) {
         const last = segments[segments.length - 1]
@@ -118,43 +123,35 @@ const mergeTailSegmentsToMinLength = (segments: ClipSegment[], regionEnd: number
         segments.pop()
     }
 }
-const createClipFromSegment = async (
+
+// Synchronously computes the arguments needed to create an audio clip from a segment.
+// Returns null if the segment should be skipped (zero/negative duration or unable to
+// satisfy min loop length), otherwise returns the create args and the next startTime.
+const buildClipCreateArgs = (
     startTime: number,
-    track: AudioTrack<"1.0.0">,
     filePath: string,
     clipSegment: ClipSegment,
     maxDuration: number,
     durationOverride?: number,
-) => {
-    // Clamp segment bounds so we never generate markers beyond the original clip's available beat range.
+): { createArgs: AudioClipCreateArgs; nextStartTime: number } | null => {
     const segmentStart = clamp(clipSegment.startBeatTime, 0, maxDuration)
     const segmentEnd = clamp(clipSegment.endBeatTime, segmentStart, maxDuration)
 
     const duration = normalizeBeatTime(durationOverride ?? (segmentEnd - segmentStart))
     if (duration <= 0) {
         debug("Skipping zero/negative duration segment", { clipSegment, segmentStart, segmentEnd, duration })
-        return startTime
+        return null
     }
 
-    // Normalize inputs to reduce floating point edge cases when the SDK validates constraints.
     const startMarker = normalizeBeatTime(segmentStart)
     const desiredEndMarker = normalizeBeatTime(segmentEnd)
 
-    // IMPORTANT: We must set startMarker for every segment, including
-    // segments shorter than 0.25 beats. Otherwise the created clip defaults to startMarker=0 and
-    // will play from the wrong part of the file.
-    //
-    // The SDK enforces a minimum loop length of 0.25 beats. To satisfy that while still producing
-    // a short arrangement-duration clip, we extend the loop/end markers up to at least 0.25 beats.
-    // The arrangement clip duration is still controlled by `duration`.
     const loopStart = startMarker
     const loopEndCandidate = normalizeBeatTime(
         Math.min(maxDuration, loopStart + MIN_LOOP_BEATS + LOOP_SAFETY_EPS),
     )
 
     if (loopEndCandidate - loopStart < MIN_LOOP_BEATS - 1e-9) {
-        // This can only happen extremely close to the region end. The caller should have merged
-        // the tail segment(s), but guard anyway.
         debug("Unable to satisfy min loop length for segment; skipping", {
             clipSegment,
             startMarker,
@@ -163,7 +160,7 @@ const createClipFromSegment = async (
             loopEndCandidate,
             maxDuration,
         })
-        return startTime
+        return null
     }
 
     const loopEnd = Math.max(desiredEndMarker, loopEndCandidate)
@@ -177,7 +174,7 @@ const createClipFromSegment = async (
         looping: true,
     }
 
-    debug("createAudioClip input", {
+    debug("buildClipCreateArgs", {
         filePath,
         startTime,
         clipSegment,
@@ -190,35 +187,22 @@ const createClipFromSegment = async (
         loopLen: normalizeBeatTime(loopSettings.loopEnd - loopSettings.loopStart),
         maxDuration,
     })
-    try {
-        await track.createAudioClip({
-            filePath,
-            startTime,
-            loopSettings,
-            duration,
-            isWarped: true,
-        })
-    } catch (error) {
-        console.log("Unable to create clip for segment", {
-            clipSegment,
-            loopSettings,
-            maxDuration,
-            error,
-        })
+
+    return {
+        createArgs: { filePath, startTime, loopSettings, duration, isWarped: true },
+        nextStartTime: startTime + duration,
     }
-
-
-    return startTime + duration
 }
 
-const splitAtSegments = async (clip:AudioClip<"1.0.0">, clipSegments: ClipSegment[]) => {
+const splitAtSegments = async (
+    context: ExtensionContext<"1.0.0">,
+    clip: AudioClip<"1.0.0">,
+    clipSegments: ClipSegment[],
+) => {
     const track = clip.parent as AudioTrack<"1.0.0">
     const filePath = clip.filePath
+    const maxDuration = clip.endMarker
 
-    let startTime = clip.startTime
-    // Clip loop settings are expressed in beat positions within the clip.
-    // Use endMarker as the clamping maximum for marker positions.
-    let maxDuration = clip.endMarker
     debug("splitAtSegments", {
         clip: {
             filePath: clip.filePath,
@@ -235,14 +219,24 @@ const splitAtSegments = async (clip:AudioClip<"1.0.0">, clipSegments: ClipSegmen
         first: clipSegments[0],
         last: clipSegments[clipSegments.length - 1],
     })
-    await track.deleteClip(clip)
-    for (const pair of clipSegments) {
-        try {
-            startTime = await createClipFromSegment(startTime, track, filePath, pair, maxDuration)
-        } catch (error) {
-            console.error(error)
+
+    // Pre-compute all create args synchronously so the transaction callback can stay sync.
+    const allCreateArgs: AudioClipCreateArgs[] = []
+    let startTime = clip.startTime
+    for (const segment of clipSegments) {
+        const result = buildClipCreateArgs(startTime, filePath, segment, maxDuration)
+        if (result) {
+            allCreateArgs.push(result.createArgs)
+            startTime = result.nextStartTime
         }
     }
+
+    await context.withinTransaction(() =>
+        Promise.all([
+            track.deleteClip(clip),
+            ...allCreateArgs.map(args => track.createAudioClip(args)),
+        ])
+    )
 }
 
 const splitAtWarp = (context: ExtensionContext<"1.0.0">) => {
@@ -277,14 +271,11 @@ const splitAtWarp = (context: ExtensionContext<"1.0.0">) => {
         const regionStart = clip.startMarker
         const regionEnd = clip.endMarker
 
-        // Filter/normalize markers to the clip's current region to avoid out-of-range markers
-        // (e.g. beatTime > endMarker) and ensure we include boundaries.
         const regionMarkers = warpMarkers
             .map(m => ({ beatTime: m.beatTime, sampleTime: m.sampleTime }))
             .filter(m => m.beatTime >= regionStart - 1e-9 && m.beatTime <= regionEnd + 1e-9)
             .sort((a, b) => a.beatTime - b.beatTime)
 
-        // Ensure explicit boundary markers.
         if (regionMarkers.length === 0 || Math.abs(regionMarkers[0].beatTime - regionStart) > 1e-9) {
             regionMarkers.unshift({ beatTime: regionStart, sampleTime: regionMarkers[0]?.sampleTime ?? 0 })
         }
@@ -304,7 +295,6 @@ const splitAtWarp = (context: ExtensionContext<"1.0.0">) => {
         for (let index = 0; index + 1 < regionMarkers.length; index += 1) {
             const a = regionMarkers[index]
             const b = regionMarkers[index + 1]
-            // Guard against duplicates / non-monotonic markers.
             if (b.beatTime <= a.beatTime + 1e-12) {
                 debug("Skipping non-increasing warp marker pair", { a, b, index })
                 continue
@@ -315,10 +305,8 @@ const splitAtWarp = (context: ExtensionContext<"1.0.0">) => {
             })
         }
 
-        // Ensure we can satisfy the SDK's min loop length constraint near the region end.
         mergeTailSegmentsToMinLength(clipSegments, regionEnd)
 
-        // Basic validation logging to catch non-monotonic markers or markers that appear offset.
         for (let i = 0; i < Math.min(clipSegments.length, 10); i += 1) {
             const s = clipSegments[i]
             debug("segment", i, {
@@ -338,7 +326,7 @@ const splitAtWarp = (context: ExtensionContext<"1.0.0">) => {
             })
         }
 
-        await splitAtSegments(clip, clipSegments)
+        await splitAtSegments(context, clip, clipSegments)
     }
 }
 
@@ -348,9 +336,6 @@ const quantToNumber = (quant: GridQuantization, isTriplet: boolean = false) => {
     }
     if (isTriplet) {
         switch (quant) {
-            // 16ths are the lowest supported value right now due to lower limit of clip length
-            // case GridQuantization.ThirtySecond:
-            //     return 1 / 12
             case GridQuantization.Sixteenth:
                 return 1 / 6
             case GridQuantization.Eighth:
@@ -364,8 +349,6 @@ const quantToNumber = (quant: GridQuantization, isTriplet: boolean = false) => {
         }
     } else {
         switch (quant) {
-            // case GridQuantization.ThirtySecond:
-            //     return 1 / 8
             case GridQuantization.Sixteenth:
                 return 1 / 4
             case GridQuantization.Eighth:
@@ -392,7 +375,6 @@ const splitAtGrid = (context: ExtensionContext<"1.0.0">) => {
         }
         const clipSegments: ClipSegment[] = []
 
-        // Avoid cumulative floating point drift by computing positions from an integer step index.
         const start = clip.startMarker
         const end = clip.endMarker
         let i = 0
@@ -409,10 +391,9 @@ const splitAtGrid = (context: ExtensionContext<"1.0.0">) => {
             i += 1
         }
 
-        // Ensure we can satisfy the SDK's min loop length constraint near the region end.
         mergeTailSegmentsToMinLength(clipSegments, end)
 
-        await splitAtSegments(clip, clipSegments)
+        await splitAtSegments(context, clip, clipSegments)
     }
 
 }
