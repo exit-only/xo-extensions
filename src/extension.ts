@@ -32,47 +32,6 @@ export function activate(activation: ActivationContext) {
         "xo.splitAtGrid",
     ).catch(error => console.error(error))
 
-    function sortClipsByLength(context: ExtensionContext<"1.0.0">) {
-        return async (handle: unknown) => {
-            const track = context.getObjectFromHandle(handle as Handle, AudioTrack)
-            const clips = track.arrangementClips.filter((clip): clip is AudioClip<"1.0.0"> => clip instanceof AudioClip)
-            if (clips.length < 2) {
-                return
-            }
-
-            const clipSnapshots = clips.map(clip => ({
-                filePath: clip.filePath,
-                duration: clip.duration,
-                startMarker: clip.startMarker,
-                endMarker: clip.endMarker,
-                startTime: clip.startTime,
-            }))
-
-            const sorted = clipSnapshots.slice().sort((a, b) => a.duration - b.duration)
-            const baseStartTime = Math.min(...clipSnapshots.map(clip => clip.startTime))
-
-            for (const clip of clips) {
-                await track.deleteClip(clip)
-            }
-
-            let startTime = baseStartTime
-            for (const clip of sorted) {
-                const segment: ClipSegment = {
-                    startBeatTime: clip.startMarker,
-                    endBeatTime: clip.endMarker,
-                }
-                startTime = await createClipFromSegment(
-                    startTime,
-                    track,
-                    clip.filePath,
-                    segment,
-                    clip.endMarker,
-                    clip.duration,
-                )
-            }
-        }
-    }
-
     context.commands.registerCommand("xo.sortClipsByLength", sortClipsByLength(context))
     context.ui.registerContextMenuAction(
         "AudioTrack",
@@ -415,4 +374,46 @@ const splitAtGrid = (context: ExtensionContext<"1.0.0">) => {
         await splitAtSegments(clip, clipSegments)
     }
 
+}
+
+
+const sortClipsByLength = (context: ExtensionContext<"1.0.0">) => {
+    return async (handle: unknown) => {
+        const track = context.getObjectFromHandle(handle as Handle, AudioTrack)
+        const clips = track.arrangementClips.filter((clip): clip is AudioClip<"1.0.0"> => clip instanceof AudioClip)
+        if (clips.length < 2) {
+            return
+        }
+
+        const clipSnapshots = clips.map(clip => ({
+            filePath: clip.filePath,
+            duration: clip.duration,
+            startMarker: clip.startMarker,
+            endMarker: clip.endMarker,
+            startTime: clip.startTime,
+        }))
+
+        const sorted = clipSnapshots.slice().sort((a, b) => a.duration - b.duration)
+        const baseStartTime = Math.min(...clipSnapshots.map(clip => clip.startTime))
+
+        for (const clip of clips) {
+            await track.deleteClip(clip)
+        }
+
+        let startTime = baseStartTime
+        for (const clip of sorted) {
+            const segment: ClipSegment = {
+                startBeatTime: clip.startMarker,
+                endBeatTime: clip.endMarker,
+            }
+            startTime = await createClipFromSegment(
+                startTime,
+                track,
+                clip.filePath,
+                segment,
+                clip.endMarker,
+                clip.duration,
+            )
+        }
+    }
 }
