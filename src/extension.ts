@@ -5,6 +5,7 @@ import {
 import { splitAtWarp } from "./commands/audio_clip/splitAtWarp.js";
 import { splitAtGrid } from "./commands/audio_clip/splitAtGrid.js";
 import { sortClipsByLength } from "./commands/audio_track/sortClipsByLength.js";
+import { renameClipsOnTrack } from "./commands/audio_track/renameClips.js";
 
 // noinspection JSUnusedGlobalSymbols
 export function activate(activation: ActivationContext) {
@@ -29,6 +30,13 @@ export function activate(activation: ActivationContext) {
         "AudioTrack",
         "Sort Clips by Length",
         "xo.sortClipsByLength",
+    ).catch(error => console.error(error))
+
+    context.commands.registerCommand("xo.renameClipsOnTrack", renameClipsOnTrack(context))
+    context.ui.registerContextMenuAction(
+        "AudioTrack",
+        "Rename Clips on Track",
+        "xo.renameClipsOnTrack",
     ).catch(error => console.error(error))
 }
 
