@@ -1,7 +1,7 @@
 {
-    "name": "xo",
-    "author": "Exit Only",
-    "entry": "dist/extension.js",
-    "version": "1.0.1",
-    "minimumApiVersion": "1.0.0"
+  "name": "xo",
+  "author": "Exit Only",
+  "entry": "dist/extension.js",
+  "version": "1.0.1",
+  "minimumApiVersion": "1.0.0"
 }

@@ -39,3 +39,41 @@ To enable verbose troubleshooting logs for the split commands, run with:
 XO_DEBUG_WARP_SPLIT=1 npm start
 ```
 
+
+## Releasing a new version
+
+Use the release script to bump versions, sync `manifest.json`, build/package, commit, tag, and push tags.
+
+```sh
+# Bump patch version (1.1.0 -> 1.1.1)
+npm run release -- patch
+
+# Bump minor version (1.1.0 -> 1.2.0)
+npm run release -- minor
+
+# Bump major version (1.1.0 -> 2.0.0)
+npm run release -- major
+
+# Or set an explicit version
+npm run release -- 1.2.3
+
+# Preview steps without changing files/git
+npm run release -- patch --dry-run
+```
+
+What `npm run release -- <target>` does:
+- Runs `npm version <target> --no-git-tag-version` (updates `package.json` and `package-lock.json`).
+- Runs `node scripts/sync-version.mjs` (copies that version into `manifest.json`).
+- Runs `npm run package` to build and create the `.ablx` archive.
+- Runs `git add package.json package-lock.json manifest.json`.
+- Commits with `git commit -m "release: v<version>"`.
+- Creates a git tag `v<version>`.
+- Pushes tags with `git push --tags`.
+
+Use `--dry-run` (or `-n`) to print the exact commands and planned tag without modifying files, committing, tagging, or pushing.
+
+If you also want to push the release commit to your branch:
+
+```sh
+git push
+```
