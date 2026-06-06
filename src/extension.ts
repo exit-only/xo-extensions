@@ -31,6 +31,13 @@ export function activate(activation: ActivationContext) {
         "Split at Grid",
         "xo.splitAtGrid",
     ).catch(error => console.error(error))
+
+    context.commands.registerCommand("xo.sortClipsByLength", sortClipsByLength(context))
+    context.ui.registerContextMenuAction(
+        "AudioTrack",
+        "Sort Clips by Length",
+        "xo.sortClipsByLength",
+    ).catch(error => console.error(error))
 }
 
 const MIN_LOOP_BEATS = 0.25
@@ -76,12 +83,13 @@ const createClipFromSegment = async (
     filePath: string,
     clipSegment: ClipSegment,
     maxDuration: number,
+    durationOverride?: number,
 ) => {
     // Clamp segment bounds so we never generate markers beyond the original clip's available beat range.
     const segmentStart = clamp(clipSegment.startBeatTime, 0, maxDuration)
     const segmentEnd = clamp(clipSegment.endBeatTime, segmentStart, maxDuration)
 
-    const duration = normalizeBeatTime(segmentEnd - segmentStart)
+    const duration = normalizeBeatTime(durationOverride ?? (segmentEnd - segmentStart))
     if (duration <= 0) {
         debug("Skipping zero/negative duration segment", { clipSegment, segmentStart, segmentEnd, duration })
         return startTime
@@ -366,4 +374,46 @@ const splitAtGrid = (context: ExtensionContext<"1.0.0">) => {
         await splitAtSegments(clip, clipSegments)
     }
 
+}
+
+
+const sortClipsByLength = (context: ExtensionContext<"1.0.0">) => {
+    return async (handle: unknown) => {
+        const track = context.getObjectFromHandle(handle as Handle, AudioTrack)
+        const clips = track.arrangementClips.filter((clip): clip is AudioClip<"1.0.0"> => clip instanceof AudioClip)
+        if (clips.length < 2) {
+            return
+        }
+
+        const clipSnapshots = clips.map(clip => ({
+            filePath: clip.filePath,
+            duration: clip.duration,
+            startMarker: clip.startMarker,
+            endMarker: clip.endMarker,
+            startTime: clip.startTime,
+        }))
+
+        const sorted = clipSnapshots.slice().sort((a, b) => a.duration - b.duration)
+        const baseStartTime = Math.min(...clipSnapshots.map(clip => clip.startTime))
+
+        for (const clip of clips) {
+            await track.deleteClip(clip)
+        }
+
+        let startTime = baseStartTime
+        for (const clip of sorted) {
+            const segment: ClipSegment = {
+                startBeatTime: clip.startMarker,
+                endBeatTime: clip.endMarker,
+            }
+            startTime = await createClipFromSegment(
+                startTime,
+                track,
+                clip.filePath,
+                segment,
+                clip.endMarker,
+                clip.duration,
+            )
+        }
+    }
 }
