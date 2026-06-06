@@ -3,12 +3,20 @@
 Ableton extensions that are useful to me. I'm testing this mainly on my own material so use at your own risk!
 
 
-## Split at Warp Markers
-Takes a clip in the Arrangement view and splits it into individual clips at each warp marker.
+## Available Commands
 
-## Split at Grid 
-Takes a clip in the Arrangement view and splits it into individual clips at each grid line. The minimum 
-size for the grid is 16th notes due to a restriction on how small a clip new clip can be via the API.
+All commands are available from the Ableton context menu for the matching object type.
+
+### AudioClip commands
+
+- `Split at Warp Markers`: Splits the selected clip in Arrangement view at each warp marker.
+- `Split at Grid`: Splits the selected clip at each current grid line. The minimum supported grid size is 16th notes due to API clip-length limits.
+
+### AudioTrack commands
+
+- `Sort Clips by Length`: Reorders all clips on the selected track by clip duration and recreates them in sorted order.
+- `Rename Clips on Track`: Renames each clip on the selected track to `<track-name>-<index>` with zero-padded numbering.
+- `Trim Clips to Grid`: For clips longer than the current grid length, recreates them with the same start time and trims duration to exactly one grid unit.
  
 
 ## Get Started
